@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Cleaner - Lọc Dữ Liệu Trùng</title>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background: #fff;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            max-width: 500px;
+            width: 100%;
+            text-align: center;
+        }
+        h2 { margin-top: 0; color: #2c3e50; }
+        .file-upload { margin: 20px 0; }
+        input[type="file"] { border: 1px solid #ddd; padding: 10px; width: 90%; border-radius: 5px; }
+        button {
+            background-color: #27ae60;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        button:hover { background-color: #219150; }
+        button:disabled { background-color: #95a5a6; cursor: not-allowed; }
+        #status { margin-top: 20px; font-weight: bold; color: #2980b9; }
+        .stats { margin-top: 10px; font-size: 14px; color: #555; text-align: left; background: #ecf0f1; padding: 10px; border-radius: 5px; display: none;}
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🧹 Data Cleaner Tool</h2>
+    <p>Tự động xóa khoảng trắng và lọc dòng trùng lặp cho file CSV / Excel.</p>
+    
+    <div class="file-upload">
+        <input type="file" id="fileInput" accept=".csv, .xlsx, .xls">
+    </div>
+    
+    <button id="processBtn" onclick="processData()">🚀 Xử Lý & Tải Về</button>
+    
+    <div id="status"></div>
+    <div id="stats" class="stats"></div>
+</div>
+
+<script>
+    function processData() {
+        const fileInput = document.getElementById('fileInput');
+        const statusDiv = document.getElementById('status');
+        const statsDiv = document.getElementById('stats');
+        const processBtn = document.getElementById('processBtn');
+
+        if (!fileInput.files.length) {
+            statusDiv.innerHTML = "❌ Vui lòng chọn một file!";
+            statusDiv.style.color = "#e74c3c";
+            return;
+        }
+
+        const file = fileInput.files[0];
+        statusDiv.innerHTML = "⏳ Đang xử lý dữ liệu, vui lòng chờ...";
+        statusDiv.style.color = "#f39c12";
+        processBtn.disabled = true;
+        statsDiv.style.display = "none";
+
+        const reader = new FileReader();
+
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                // Đọc workbook
+                const workbook = XLSX.read(data, {type: 'array'});
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+
+                // Chuyển Sheet thành mảng 2 chiều (array of arrays)
+                let rawData = XLSX.utils.sheet_to_json(worksheet, {header: 1, defval: ""});
+                const originalRowCount = rawData.length;
+
+                // 1. Cắt khoảng trắng thừa (trim) cho tất cả các ô chữ
+                let cleanedData = rawData.map(row => 
+                    row.map(cell => typeof cell === 'string' ? cell.trim() : cell)
+                );
+
+                // 2. Xóa các dòng trùng lặp
+                let uniqueData = [];
+                let seen = new Set();
+
+                for (let i = 0; i < cleanedData.length; i++) {
+                    // Chuyển dòng thành chuỗi JSON để so sánh
+                    let rowString = JSON.stringify(cleanedData[i]);
+                    if (!seen.has(rowString)) {
+                        seen.add(rowString);
+                        uniqueData.push(cleanedData[i]);
+                    }
+                }
+
+                const cleanedRowCount = uniqueData.length;
+                const duplicatesRemoved = originalRowCount - cleanedRowCount;
+
+                // 3. Tạo lại file và cho tải về
+                const newWorksheet = XLSX.utils.aoa_to_sheet(uniqueData);
+                const newWorkbook = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(newWorkbook, newWorksheet, "Cleaned_Data");
+
+                // Tạo tên file mới
+                let extension = file.name.split('.').pop();
+                let newFileName = "Cleaned_" + file.name.replace("." + extension, "") + (extension === 'csv' ? '.csv' : '.xlsx');
+                
+                // Kích hoạt tải về
+                XLSX.writeFile(newWorkbook, newFileName);
+
+                // Cập nhật giao diện
+                statusDiv.innerHTML = "✅ Xử lý hoàn tất!";
+                statusDiv.style.color = "#27ae60";
+                
+                statsDiv.innerHTML = `
+                    <b>Thống kê:</b><br>
+                    - Tổng số dòng ban đầu: ${originalRowCount}<br>
+                    - Số dòng sau khi lọc: ${cleanedRowCount}<br>
+                    - Số dòng trùng đã xóa: ${duplicatesRemoved}
+                `;
+                statsDiv.style.display = "block";
+
+            } catch (error) {
+                console.error(error);
+                statusDiv.innerHTML = "❌ Đã xảy ra lỗi trong quá trình xử lý!";
+                statusDiv.style.color = "#e74c3c";
+            } finally {
+                processBtn.disabled = false;
+            }
+        };
+
+        reader.readAsArrayBuffer(file);
+    }
+</script>
+
+</body>
+</html>
